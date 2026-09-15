@@ -50,25 +50,33 @@ except ImportError:
     _np = None
 
 
+def _numpy_random(seed):
+    """Move CPython's seeded MT state into NumPy, without reseeding differently."""
+    state = random.Random(seed).getstate()[1]
+    rng = _np.random.RandomState(0)
+    rng.set_state(("MT19937", _np.asarray(state[:-1], dtype=_np.uint32), state[-1], 0, 0.0))
+    return rng
+
+
 def monte_carlo_fast(params):
     """Preserve Python's draws and separate binary64 products/addition."""
     samples, seed = params["samples"], params["seed"]
     if (type(samples) is not int or not 0 <= samples <= 50_000_000
             or type(seed) is not int or seed.bit_length() > 64):
         raise ValueError("Unsupported Monte Carlo parameters")
-    draw = random.Random(seed).random
     inside = 0
     if _np is None:
+        draw = random.Random(seed).random
         for _ in range(samples):
             x, y = draw(), draw()
             if x*x + y*y <= 1.0:
                 inside += 1
         return inside
-    # Fixed-size chunks bound working memory even for very large jobs.
+    rng = _numpy_random(seed)
+    # Generate CPython's exact draws in native code, in bounded chunks.
     for start in range(0, samples, 65536):
         count = min(65536, samples-start)
-        xy = _np.fromiter(iter(draw, None), dtype=_np.float64,
-                          count=2*count).reshape(count, 2)
+        xy = rng.random_sample((count, 2))
         # Materialize each product before addition: no fused multiply-add,
         # different summation order, or NumPy random-number generator.
         xx = _np.multiply(xy[:, 0], xy[:, 0])
@@ -83,17 +91,21 @@ def sort_fast(params):
     if (type(n) is not int or not 0 <= n <= 5_000_000
             or type(seed) is not int or seed.bit_length() > 64):
         raise ValueError("Unsupported sort parameters")
-    bits = random.Random(seed).getrandbits
     if _np is not None:
-        def draws():
-            for _ in range(n):
-                value = bits(32)
-                while value >= 2**31:
-                    value = bits(32)
-                yield value
-        values = _np.fromiter(draws(), dtype=_np.int64, count=n)
+        rng = _numpy_random(seed)
+        values = _np.empty(n, dtype=_np.int64)
+        filled = 0
+        while filled < n:
+            # CPython randrange(2**31) draws 32 bits and rejects the upper half.
+            # Extra draws in the final batch are unused; this RNG is task-local.
+            raw = rng.randint(0, 2**32, size=min(65536, 2*(n-filled)), dtype=_np.uint32)
+            accepted = raw[raw < 2**31]
+            count = min(len(accepted), n-filled)
+            values[filled:filled+count] = accepted[:count]
+            filled += count
         values.sort()
         return _sort_checksum64(values)
+    bits = random.Random(seed).getrandbits
     values = []
     append = values.append
     for _ in range(n):
@@ -232,6 +244,9 @@ class MyContractor(Contractor):
         self._pricing = pricing
         self._price_shares = {}
         self._price_wins = {}
+        # Last run: hash work cost roughly twice its predicted billed interval.
+        # These are pricing priors, not changes to honest runtime predictions.
+        self._price_cost_ratios = {}
         self._fast = {}
         self._bias = {}
         self._overheads = deque(maxlen=20)
@@ -390,8 +405,10 @@ class MyContractor(Contractor):
     @property
     def quoted_overhead(self):
         """Predict delivery overhead from prior observations, with a margin."""
-        if self._pricing != "competitive" or len(self._overheads) < 5:
+        if self._pricing != "competitive":
             return self._network_seconds
+        if not self._overheads:
+            return min(self._network_seconds, 0.065)
         return min(self._network_seconds, max(0.05, statistics.mean(self._overheads) + 0.02))
 
     @property
@@ -464,10 +481,12 @@ class MyContractor(Contractor):
             if safe_finish > task.deadline_s:
                 return None
             finish = math.ceil((queue + compute + self.quoted_overhead) * 10000) / 10000
-            # Keep 1.28, but charge for the whole predicted billed interval:
-            # waiting, computation, worker scheduling, and delivery overhead.
+            # Track the estimated cost even when bidding below it. Competitive
+            # pricing prioritizes winning work; it does not enforce a cost floor.
             success = 1.0
-            expected_cost = safe_finish * self.rules.cost_rate
+            cost_seconds = (finish if self._pricing == "competitive"
+                            and task.task_type != "hash_search" else safe_finish)
+            expected_cost = cost_seconds * self.rules.cost_rate
             if self._pricing == "competitive" and task.task_type == "hash_search":
                 if (not math.isfinite(self.rules.penalty_rate) or self.rules.penalty_rate < 0
                         or not math.isfinite(self.rules.late_credit)
@@ -482,12 +501,26 @@ class MyContractor(Contractor):
                 # on on-time success. This is conservative when late_credit > 0.
                 expected_cost /= success
             price = round(expected_cost * 1.28, 4)
-            if not math.isfinite(price) or price > task.budget:
+            if not math.isfinite(price):
                 return None
             floor = price
             share = self._price_shares.get(task.task_type,
-                0.25 if self._pricing == "competitive" else 0.5)
-            if self._pricing in ("adaptive", "competitive"):
+                0.01 if self._pricing == "competitive" else 0.5)
+            if self._pricing == "competitive":
+                ceiling = math.floor(task.budget * 10000) / 10000
+                if ceiling < 0.01:
+                    return None
+                ratio = self._price_cost_ratios.get(task.task_type,
+                    2.1 if task.task_type == "hash_search" else 0.9)
+                target = expected_cost * ratio
+                # Stop buying expensive hash searches for almost no revenue.
+                # Predictable work may still bid below cost to stay competitive.
+                if task.task_type == "hash_search" and target > ceiling:
+                    return None
+                price = min(ceiling, max(0.01, round(target, 4), round(share * ceiling, 4)))
+            elif price > task.budget:
+                return None
+            elif self._pricing == "adaptive":
                 # Explore the available budget without bidding below the
                 # baseline minimum. Floor the budget to valid wire precision.
                 ceiling = math.floor(task.budget * 10000) / 10000
@@ -501,6 +534,7 @@ class MyContractor(Contractor):
             "quoted_overhead": self.quoted_overhead, "safe_finish": safe_finish,
             "price": price, "budget": task.budget, "pricing": self._pricing,
             "baseline_price": floor, "price_share": share if self._pricing != "markup" else 0,
+            "expected_cost": expected_cost,
             "model_success_probability": (success if self._pricing == "competitive"
                 and task.task_type == "hash_search" else None)}
         self._log("BID " + json.dumps({"task_id": task.task_id, **self._quotes[task.task_id]}))
@@ -546,7 +580,9 @@ class MyContractor(Contractor):
                 and math.isfinite(price) and price >= 0):
             kind = quote["task_type"]
             if self._pricing == "competitive":
-                self._price_shares[kind] = self._price_shares.get(kind, 0.25) * 0.25
+                self._price_shares[kind] = self._price_shares.get(kind, 0.01) * 0.25
+                old = self._price_cost_ratios.get(kind, 2.1 if kind == "hash_search" else 0.9)
+                self._price_cost_ratios[kind] = max(1.05 if kind == "hash_search" else 0.8, old * 0.85)
                 self._price_wins[kind] = 0
             else:
                 self._price_shares[kind] = max(0.0, self._price_shares.get(kind, 0.5) - 0.10)
@@ -558,10 +594,23 @@ class MyContractor(Contractor):
         quote = self._quotes.pop(settlement.task_id, None)
         if quote and self._pricing == "competitive":
             kind = quote["task_type"]
+            # A completed loss is evidence to raise the next price, not a win
+            # that justifies continuing to sell work for near-zero revenue.
+            billed = settlement.cost + settlement.penalty
+            expected = quote.get("expected_cost", 0)
+            if (math.isfinite(settlement.profit) and settlement.profit < 0
+                    and math.isfinite(billed) and billed >= 0
+                    and math.isfinite(expected) and expected > 0):
+                old = self._price_cost_ratios.get(kind, 2.1 if kind == "hash_search" else 0.9)
+                self._price_cost_ratios[kind] = max(old, min(10.0, 1.05 * billed / expected))
             self._price_wins[kind] = (self._price_wins.get(kind, 0) + 1
                 if settlement.verdict == "correct" else 0)
             if self._price_wins[kind] >= 2:
-                self._price_shares[kind] = min(0.95, self._price_shares.get(kind, 0.25) + 0.05)
+                # Add at least one cent at this budget: multiplying a tiny
+                # share alone leaves its rounded bid unchanged indefinitely.
+                self._price_shares[kind] = min(0.95,
+                    max(self._price_shares.get(kind, 0.01) * 1.10,
+                        (quote["price"] + 0.01) / quote["budget"]))
                 self._price_wins[kind] = 0
         if quote and self._pricing == "adaptive" and settlement.verdict == "correct":
             kind = quote["task_type"]

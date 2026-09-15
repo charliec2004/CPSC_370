@@ -1,5 +1,9 @@
 # CPSC 370 — Contract Net Tournament
 
+> **Latest September 10 update, after the supplied $9.46-loss run:** Default competitive bids now use estimated cost as well as budget share. Predictable jobs start at 90% of predicted cost (can fall to 80% after losses), so below-cost bidding remains allowed. Hash jobs start at 2.1 times risk-adjusted expected cost based on the observed expensive searches, with a minimum factor of 1.05 after losses; infeasible hash prices are refused. Losing deliveries raise the factor toward observed cost, and two correct deliveries increase the budget-share target by at least one cent at that job's budget. Bids are at least one cent. These are empirical pricing rules, not proven optimal values. The initial quoted overhead is 65 ms from this run; conservative deadline and queue allowances remain separate. Sorting and Monte Carlo now import CPython's exact seeded MT state into NumPy and generate their inputs in native batches. Older formulas and benchmark records below describe prior revisions. Three concurrent offers still reserve separate queue time before awards.
+
+
+
 Group workspace for Assignment 1: build a Python contractor that bids on computational tasks and executes awarded jobs locally.
 
 **New to the project? Read [How Auctioneers works](AGENT_GUIDE.md)** for the full plain-English walkthrough, a worked bidding example, the code map, and the current limitations.

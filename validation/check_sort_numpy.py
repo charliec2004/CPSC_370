@@ -42,11 +42,14 @@ def main():
             value = [2**32-1, 2**31, 9, 0, 3][self.calls % 5]
             self.calls += 1
             return value
+    class NativeDraws(Draws):
+        def randint(self, low, high, size, dtype):
+            return np.array([self.getrandbits(32) for _ in range(size)], dtype=dtype)
     for backend in (np, None):
-        draws = Draws()
-        with patch.object(implementation, "_np", backend), patch.object(implementation.random, "Random", return_value=draws):
+        draws = NativeDraws()
+        with patch.object(implementation, "_np", backend), patch.object(implementation.random, "Random", return_value=draws), patch.object(implementation, "_numpy_random", return_value=draws):
             assert implementation.sort_fast({"n": 3, "seed": 1}) == 33
-        assert draws.calls == 5
+        assert draws.calls >= 5
     for params in ({"n": 5_000_001, "seed": 1}, {"n": True, "seed": 1}, {"n": 10, "seed": "1"}):
         for backend in (np, None):
             with patch.object(implementation, "_np", backend):

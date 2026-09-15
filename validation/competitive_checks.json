@@ -1,7 +1,7 @@
 {
   "sort_reference_cases": 225,
-  "risk_checks": "geometric boundary cases, 95% admission, failure-adjusted price, budget refusal",
-  "feedback_checks": "multiplicative reduction, two-win increase, failed-delivery reset, per-type isolation",
+  "risk_checks": "geometric boundary cases, 95% admission, failure-cost diagnostic, below-cost bidding",
+  "feedback_checks": "multiplicative reduction, two-win relative increase, failed-delivery reset, per-type isolation",
   "baseline_checks": 6,
   "lifecycle": [
     "shutdown refuses new bids and preserves outstanding work",
@@ -29,51 +29,51 @@
   "sort_holdouts": [
     {
       "n": 37000,
-      "measured_compute": 0.005071708001196384,
-      "quoted_delivery": 0.1253
+      "measured_compute": 0.002098041819408536,
+      "quoted_delivery": 0.0673
     },
     {
       "n": 173000,
-      "measured_compute": 0.02418633399065584,
-      "quoted_delivery": 0.1458
+      "measured_compute": 0.00907495804131031,
+      "quoted_delivery": 0.075
     },
     {
       "n": 617000,
-      "measured_compute": 0.0877914170268923,
-      "quoted_delivery": 0.2201
+      "measured_compute": 0.040792291052639484,
+      "quoted_delivery": 0.1029
     },
     {
       "n": 1700003,
-      "measured_compute": 0.24380770802963525,
-      "quoted_delivery": 0.4157
+      "measured_compute": 0.09344920818693936,
+      "quoted_delivery": 0.1764
     }
   ],
   "sort_benchmarks": [
     {
       "n": 37000,
-      "reference_seconds": 0.019066207925789058,
-      "candidate_seconds": 0.005071708001196384,
-      "speedup": 3.7593268226978878
+      "reference_seconds": 0.028626624960452318,
+      "candidate_seconds": 0.002098041819408536,
+      "speedup": 13.644449169522522
     },
     {
       "n": 173000,
-      "reference_seconds": 0.10139837500173599,
-      "candidate_seconds": 0.02418633399065584,
-      "speedup": 4.1923829812699305
+      "reference_seconds": 0.13712899992242455,
+      "candidate_seconds": 0.00907495804131031,
+      "speedup": 15.11070346531595
     },
     {
       "n": 617000,
-      "reference_seconds": 0.40542929200455546,
-      "candidate_seconds": 0.0877914170268923,
-      "speedup": 4.618097141322644
+      "reference_seconds": 0.5396081251092255,
+      "candidate_seconds": 0.040792291052639484,
+      "speedup": 13.228188738232438
     },
     {
       "n": 1700003,
-      "reference_seconds": 1.3245698750251904,
-      "candidate_seconds": 0.24380770802963525,
-      "speedup": 5.432846589346497
+      "reference_seconds": 2.3519420828670263,
+      "candidate_seconds": 0.09344920818693936,
+      "speedup": 25.16813281244836
     }
   ],
-  "source_sha256": "4eebb3fb0e61df9af6aa5db751f03610843b2304b85bcf1c236eaddf493f5f79",
+  "source_sha256": "ec7c1c2ecb4585bd81274ed7d075937302fd51c5830e3daa213bd577de7619de",
   "limits": "Finite exact-answer checks and local timing samples; hash probability assumes calibrated independent uniform hashing; no proof of tournament optimality."
 }

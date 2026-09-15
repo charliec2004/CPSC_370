@@ -21,7 +21,7 @@ CASES = [
 ]
 
 
-async def scenario(name, fast, rates, expected, delay, overlap, deadline):
+async def scenario(name, fast, rates, expected, delay, overlap, deadline, batch_size=5):
     agent = make_agent("OfflineStress", "", token="offline-test-only", pricing="competitive",
                        auto_calibrate=False, verbose=False)
     agent._fast = fast.copy()
@@ -41,8 +41,8 @@ async def scenario(name, fast, rates, expected, delay, overlap, deadline):
             assert registration["type"] == "REGISTER"
             await ws.send(json.dumps({"type": "REGISTERED", "name": agent.name,
                 "rules": {"cost_rate": 1, "penalty_rate": .5, "late_credit": 0,
-                          "grace_ms": 200, "concurrency": 5 if overlap else 1}}))
-            groups = [list(range(5))] if overlap else [[i] for i in range(10)]
+                          "grace_ms": 200, "concurrency": batch_size if overlap else 1}}))
+            groups = [list(range(i, min(i+batch_size, 5))) for i in range(0, 5, batch_size)] if overlap else [[i] for i in range(10)]
             for group in groups:
                 bids, awarded = {}, {}
                 for task_id in group:
@@ -55,7 +55,7 @@ async def scenario(name, fast, rates, expected, delay, overlap, deadline):
                     assert 0 <= bid["price"] <= 5 and 0 < bid["est_seconds"] <= deadline
                     bids[task_id] = bid
                 if overlap:
-                    assert len(agent._commitments) == 5
+                    assert len(agent._commitments) == len(group)
                     reserved = sum(q["compute"] + q["overhead"] for q in agent._quotes.values())
                     assert math.isclose(agent.queue_seconds, reserved)
                 for task_id in group:

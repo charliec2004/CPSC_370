@@ -1,0 +1,62 @@
+{
+  "scenario": "three_simultaneous_offers",
+  "injected_delay_per_delivery": 0.05,
+  "deadline": 5,
+  "overlapping_awards": true,
+  "jobs": [
+    {
+      "task_type": "monte_carlo_pi",
+      "runtime": 0.05864204093813896,
+      "quote": 0.0708,
+      "verdict": "correct",
+      "price": 0.0637,
+      "cost": 0.05864204093813896,
+      "penalty": 0,
+      "profit": 0.005057959061861045
+    },
+    {
+      "task_type": "sort_checksum",
+      "runtime": 0.13515991705935448,
+      "quote": 0.2169,
+      "verdict": "correct",
+      "price": 0.1952,
+      "cost": 0.13515991705935448,
+      "penalty": 0,
+      "profit": 0.06004008294064553
+    },
+    {
+      "task_type": "prime_count",
+      "runtime": 0.1877830419689417,
+      "quote": 0.3403,
+      "verdict": "correct",
+      "price": 0.3063,
+      "cost": 0.1877830419689417,
+      "penalty": 0,
+      "profit": 0.11851695803105833
+    },
+    {
+      "task_type": "matmul_mod",
+      "runtime": 0.07560720900073647,
+      "quote": 0.0796,
+      "verdict": "correct",
+      "price": 0.0716,
+      "cost": 0.07560720900073647,
+      "penalty": 0,
+      "profit": -0.004007209000736478
+    },
+    {
+      "task_type": "hash_search",
+      "runtime": 0.1472889999859035,
+      "quote": 0.2265,
+      "verdict": "correct",
+      "price": 0.5723,
+      "cost": 0.1472889999859035,
+      "penalty": 0,
+      "profit": 0.42501100001409653
+    }
+  ],
+  "total_profit_in_local_model": 0.604618791046925,
+  "missed_deadlines": 0,
+  "cleanup_and_graceful_stop": "passed",
+  "source_sha256": "ec7c1c2ecb4585bd81274ed7d075937302fd51c5830e3daa213bd577de7619de"
+}

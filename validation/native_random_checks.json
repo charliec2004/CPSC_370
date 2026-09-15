@@ -1,0 +1,23 @@
+{
+  "source_sha256": "ec7c1c2ecb4585bd81274ed7d075937302fd51c5830e3daa213bd577de7619de",
+  "previous_commit": "ca48314",
+  "identical_mt_words": 90000,
+  "identical_float_draws": 90000,
+  "benchmarks": [
+    {
+      "function": "monte_carlo_fast",
+      "size": 1000000,
+      "previous_seconds": 0.07108604209497571,
+      "new_seconds": 0.008403833024203777,
+      "speedup": 8.45876421987939
+    },
+    {
+      "function": "sort_fast",
+      "size": 1000000,
+      "previous_seconds": 0.14570437499787658,
+      "new_seconds": 0.046643416048027575,
+      "speedup": 3.1237929667897477
+    }
+  ],
+  "limitation": "Local warm timing samples, not measured tournament speedups or guaranteed wins."
+}

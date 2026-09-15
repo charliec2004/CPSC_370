@@ -36,11 +36,14 @@ def main():
         def __init__(self):self.calls=0
         def random(self):
             value=values[self.calls%len(values)];self.calls+=1;return value
+    class NativeDraws(Draws):
+        def random_sample(self, shape):
+            return implementation._np.array([self.random() for _ in range(shape[0]*shape[1])]).reshape(shape)
     count=65537
     expected=sum(x*x+y*y<=1.0 for x,y in (points[i%len(points)] for i in range(count)))
     for numpy_backend in (implementation._np,None):
-        draws=Draws()
-        with patch.object(implementation.random,'Random',return_value=draws),patch.object(implementation,'_np',numpy_backend):
+        draws=NativeDraws()
+        with patch.object(implementation.random,'Random',return_value=draws),patch.object(implementation,'_np',numpy_backend),patch.object(implementation,'_numpy_random',return_value=draws):
             assert implementation.monte_carlo_fast({'samples':count,'seed':1})==expected
         assert draws.calls==2*count
     for p in ({'samples':True,'seed':1},{'samples':50_000_001,'seed':1},{'samples':1,'seed':'1'}):
