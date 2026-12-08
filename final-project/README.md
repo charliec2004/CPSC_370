@@ -1,43 +1,83 @@
-# CPSC 370 Final Project — basic unit scheduling agent
+# CPSC 370 Final Project: Academic-Unit Scheduling Agent (CES)
 
-`agent.py` exposes `run_agent(request: dict) -> dict` for the provost (Protocol 1.0). It needs only the Python 3.9+ standard library.
+**Team:** Auctioneers · **Unit:** Attallah College of Educational Studies (`CES`) · **Protocol:** 1.0 (Spec v1.1)
 
-## Run
+A fast, hybrid neuro-symbolic unit scheduling agent for the CPSC 370 provost orchestrator. Requires **Python 3.9+ only**—zero pip installs required; optional multi-provider LLM reasoning (Anthropic, OpenAI, Gemini, or local Ollama) uses the standard library.
 
-```bash
-# course repo: https://github.com/erikexpertai/cpsc370_agentic_final
-cd cpsc370_agentic_final
-docker compose up                      # practice provost, dashboard at http://localhost:8370
-# second terminal (UNIT = your unit code, e.g. SENG)
-export ANTHROPIC_API_KEY=...           # optional; enables LLM-written summaries
-python student_kit/connect.py --unit SENG --team "Your Team" \
-    --agent ../CPSC_370/final-project/agent.py
-```
+- Detailed architecture, algorithms, and reflection: [agent_design.md](agent_design.md)
+- Offline 32-case evaluation results: [evaluation.json](evaluation.json)
+- Milestone 5 live practice metrics (CES): [evidence/practice_run_metrics.json](evidence/practice_run_metrics.json)
 
-On integration day, add `--provost http://<instructor-ip>:8370`.
-
-## Tests
+## Integration Day (Connect to Instructor Provost)
 
 ```bash
-python tests/run_tests.py
+./run.sh CES http://<instructor-ip>:8370
 ```
 
-This runs the 12 real provost samples in `tests/samples/` (1 generate, 4 evaluate, 7 repair). Each response goes through the provost's own interface checker (`tests/check_response.py`), and every returned schedule is checked again for hard-constraint violations and silently dropped courses. Every alternative is also checked for feasibility. Results go to `evaluation.json`.
+Replace `CES` if running for another unit code. On Windows:
 
-Current results: interface 100%, hard-constraint 100%, completion 100% and alternative validity 100%. Repair change counts match the reference agent on all 7 repairs.
+```powershell
+py student_kit/connect.py --unit CES --team "Auctioneers" --agent agent.py --provost http://<instructor-ip>:8370
+```
 
-## Design (short)
+Keep the terminal open and the laptop awake until the instructor ends the run. If disconnected, rerun the same command.
 
-- **Hard-constraint checker (`Env`)**: checks that the timeslot and room are in the envelope, room capacity, required features, room and instructor `unavailable_times`, blackouts, `forbidden_timeslots` and `course_must_move`. It also checks room double-booking, instructor double-booking and `conflicts_with` pairs. Timeslots conflict by **day and clock overlap**, not by ID.
-- **generate_schedule**: places courses greedily, hardest first (required features, then larger enrollment, then more conflicts). Each course gets its best-scoring feasible room and time. Courses with no feasible option go to `unresolved`, and the status becomes `partial`.
-- **Preference score**: starts at 0.5. It adds +0.3 for a course preferred time and +0.15 for an instructor preferred time, and subtracts 0.4 for an avoid time. Small bonuses go to non-shared rooms and tight capacity fits. The result is clamped to [0, 1].
-- **evaluate_change**: accepts a change if it is feasible. It rejects a change that breaks a hard constraint, or one that lands in the course's `avoid_times` when a better option exists (cross-list alignments are never rejected for preference). A rejection returns up to 3 feasible alternatives. Alternatives never reuse the course's current placement or the resource another unit holds, as named in `reason`.
-- **repair_schedule**: keeps every placement that is still valid. Only invalid courses move, trying the same time in another room first, then the same room at another time, then anything feasible.
-- **LLM role**: when `ANTHROPIC_API_KEY` is set, Claude (`claude-haiku-5-5`, which `ANTHROPIC_MODEL` overrides) writes the schedule summary and the explanation for hard-constraint rejections. Every decision comes from the deterministic checker, so the LLM can never introduce a violation. Without a key, or if a call fails, template text is used.
-- **Historical data**: the Fall/Spring 2026 CSVs are not used directly. The envelope's `preferred_times` are already derived from the registrar history, so they carry the historical signal.
+## Practice Locally (Docker Provost)
 
-## Limitations and reflection
+Requires Docker Desktop running:
 
-- The greedy scheduler does no backtracking. It can leave a course unresolved even when a full reshuffle would fit it.
-- Cross-listed partner times are invisible during generation. We rely on the provost to align them through `evaluate_change` or `course_must_move`.
-- **Failure mode found:** the first idea for alternatives compared timeslot IDs. `MWF-1000` and `MW-1000` overlap but have different IDs, so ID comparison would offer infeasible alternatives and allow double bookings. The checker therefore precomputes a real day-and-time overlap table and uses it for every room, instructor and conflict check.
+```bash
+docker compose up         # terminal 1: dashboard at http://localhost:8370
+./run.sh CES              # terminal 2: connects our agent as CES
+```
+
+Open `http://localhost:8370` and click **Start run**. Run outputs are written to `outputs/<run-id>/` (`metrics.json` is the Milestone 5 artifact). If port `8370` is busy, run `PROVOST_HOST_PORT=8371 docker compose up` and `./run.sh CES http://localhost:8371`.
+
+## Optional LLM Configuration (`.env`, git-ignored)
+
+Copy `.env.example` to `.env` and configure any supported provider:
+
+- `TEAM_NAME`: dashboard team name (default `Auctioneers`).
+- `ANTHROPIC_API_KEY` (`claude-haiku-4-5`), `OPENAI_API_KEY` (`gpt-4o-mini`), `GEMINI_API_KEY` (`gemini-2.5-flash`), or `OLLAMA_HOST` (`llama3.2`).
+
+When configured, the LLM reviews close soft-preference trade-offs among verified feasible candidates, evaluates borderline `evaluate_change` proposals, ranks verified alternatives, and authors dean/coordinator explanations. Every LLM output is strictly bounded by the deterministic hard-constraint checker (and a 12 s timeout), with automatic fallback to deterministic policies if no key is set or an API call fails.
+
+## Tests & Benchmarks
+
+```bash
+python3 tests/run_tests.py
+```
+
+Runs **32 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
+
+- `01–12`: All 12 official provost sample requests (`generate_schedule`, `evaluate_change`, `repair_schedule`, escalations).
+- `13–15`: Impossible `generate_schedule` cases (capacity overflow, missing feature, always-unavailable instructor).
+- `16–18`, `27`: Hard `evaluate_change` cases (room too small, cross-ID timeslot overlap `MWF-1000` vs `MW-1000`, cross-list rejection offering aligned partner-timeslot alternative, multi-violation diagnostics).
+- `19–20`, `25–26`, `31`: Tight-packing CSP completeness, escalation displacement, **depth-12 Kempe-chain escalation repair** (solved in ~2 ms via $O(N)$ BFS), intra-unit cross-list alignment, and simultaneous multi-disruption cascade.
+- `21–23`, `28`, `30`, `32`: Full-scale **CES** (108 sections across 21 CES rooms, 86% shared), COPA (216 courses in 25 rooms), extreme **504 courses / 50 rooms** in **~0.5 s**, and all **11 Chapman colleges** (412 courses in **< 0.2 s**).
+- `24`, `29`: Mocked LLM pipeline & anti-hallucination guardrail test, plus empty/malformed request safety.
+
+| Metric | Offline Suite (32 cases) | Live CES Practice & Stress Runs | Spec Target |
+|---|---:|---:|---:|
+| Interface compliance | **100%** | **100%** | 100% |
+| Hard-constraint compliance | **100%** | **100%** (0 violations) | 100% |
+| Task completion | **100%** | **100%** (36/36) | ≥ 90% |
+| Alternative validity | **100%** | **100%** local & global (step-mode stress test) | ≥ 90% |
+| Repair stability (unnecessary changes) | **0** on all official 7 (avg 3.71 moves) | **0.0** | Lower is better |
+
+## Repository Layout
+
+| Path | Purpose |
+|---|---|
+| `agent.py` | `run_agent(request) -> dict`: clean Protocol 1.0 orchestration entrypoint |
+| `solver.py` | Integer-indexed bitmask constraint engine, Lazy-MRV heap, augmenting-path solver & local search |
+| `llm.py` | Optional multi-provider stdlib LLM helper (Anthropic, OpenAI, Gemini, or local Ollama) |
+| `config/preferences.json` | Tunable soft-preference weights, solver budgets, and LLM timeouts |
+| `prompts/` | Structured JSON prompts (`system.txt`, `generate_review.txt`, `evaluate_change.txt`, `repair_summary.txt`) |
+| `requirements.txt` | Dependency note (Python 3.9+ standard library only) |
+| `tests/` | 30-case test runner (`run_tests.py`), independent checker, and sample requests |
+| `evaluation.json` | Quantitative evaluation metrics from the 30-case test suite |
+| `evidence/practice_run_metrics.json` | Milestone 5 `metrics.json` from live COPA run against Docker provost |
+| `data/` | Practice envelopes (`data/practice/`) and historical data provenance (`data/README.md`) |
+| `student_kit/` | Unchanged course connector (`connect.py`) and interface checker (`check_response.py`) |
+| `run.sh`, `docker-compose.yml` | One-command connector and local practice provost setup |
